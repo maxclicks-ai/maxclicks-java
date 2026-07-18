@@ -10,12 +10,27 @@ import ai.maxclicks.errors.MaxclicksBadRequestException;
 import ai.maxclicks.errors.MaxclicksConnectionException;
 import ai.maxclicks.errors.MaxclicksNotFoundException;
 import ai.maxclicks.http.RestClient;
+import ai.maxclicks.models.BadgeColor;
 import ai.maxclicks.models.BatchFireResult;
+import ai.maxclicks.models.CommunicationChannel;
+import ai.maxclicks.models.Domain;
+import ai.maxclicks.models.DomainCreateParams;
+import ai.maxclicks.models.Event;
 import ai.maxclicks.models.FireResult;
 import ai.maxclicks.models.MaxclicksRecord;
 import ai.maxclicks.models.Me;
 import ai.maxclicks.models.RedirectResult;
 import ai.maxclicks.models.Schema;
+import ai.maxclicks.models.SchemaCreateParams;
+import ai.maxclicks.models.SchemaType;
+import ai.maxclicks.models.SegmentCount;
+import ai.maxclicks.models.SuppressionBatchCreateResult;
+import ai.maxclicks.models.SuppressionCreateReason;
+import ai.maxclicks.models.SuppressionInput;
+import ai.maxclicks.models.SuppressionReason;
+import ai.maxclicks.models.TemplateSendResponse;
+import ai.maxclicks.models.Topic;
+import ai.maxclicks.models.TopicCreateParams;
 import ai.maxclicks.models.WebhookCreateParams;
 import ai.maxclicks.models.WebhookTrigger;
 import ai.maxclicks.models.WebhookWithSecret;
@@ -194,5 +209,117 @@ class MaxclicksTest {
         assertEquals("whsec_abc", webhook.signatureVerificationSecret());
         assertEquals(WebhookTrigger.EVENT_FIRED, webhook.trigger());
         assertTrue(transport.requests.get(0).body().contains("event fired"));
+    }
+
+    @Test
+    void schemasCreateSerializesBuilderBody() {
+        StubTransport transport = new StubTransport()
+                .enqueue(201, "{\"data\":{\"id\":\"sc1\",\"type\":\"contact\",\"slug\":\"student\",\"name\":\"Student\","
+                        + "\"namePlural\":\"Students\",\"description\":null,\"integrationVendorName\":null,"
+                        + "\"attributeCount\":0,\"createdAt\":\"2026-01-01\",\"updatedAt\":\"2026-01-01\"}}");
+        Schema schema = client(transport)
+                .schemas()
+                .create(SchemaCreateParams.builder(SchemaType.CONTACT, "Student", "Students", "student").build());
+        assertEquals("sc1", schema.id());
+        assertEquals(SchemaType.CONTACT, schema.type());
+        assertEquals("POST", transport.requests.get(0).method());
+        assertTrue(transport.requests.get(0).url().endsWith("/schemas"));
+        assertTrue(transport.requests.get(0).body().contains("\"type\":\"contact\""));
+        assertTrue(transport.requests.get(0).body().contains("\"slug\":\"student\""));
+    }
+
+    @Test
+    void domainsCreateReturnsDomainWithDnsRecords() {
+        StubTransport transport = new StubTransport()
+                .enqueue(201, "{\"data\":{\"id\":\"dom1\",\"createdAt\":\"2026-01-01\",\"updatedAt\":\"2026-01-01\","
+                        + "\"name\":\"mail.acme.com\",\"customReturnPath\":\"send\",\"verificationStarted\":true,"
+                        + "\"verifiedForSending\":false,\"records\":[{\"type\":\"CNAME\",\"name\":\"x._domainkey\","
+                        + "\"value\":\"y.dkim\",\"priority\":null,\"status\":\"pending\"}]}}");
+        Domain domain = client(transport).domains().create(DomainCreateParams.builder("mail.acme.com").build());
+        assertEquals("dom1", domain.id());
+        assertEquals("mail.acme.com", domain.name());
+        assertFalse(domain.verifiedForSending());
+        assertEquals(1, domain.records().size());
+        assertEquals("pending", domain.records().get(0).status());
+        assertEquals("POST", transport.requests.get(0).method());
+        assertTrue(transport.requests.get(0).url().endsWith("/domains"));
+        assertTrue(transport.requests.get(0).body().contains("mail.acme.com"));
+    }
+
+    @Test
+    void eventsListCursorPaginatesAcrossPages() {
+        StubTransport transport = new StubTransport()
+                .enqueue(200, "{\"data\":[{\"id\":\"e1\"},{\"id\":\"e2\"}],"
+                        + "\"pagination\":{\"limit\":2,\"nextCursor\":\"cur2\",\"hasMore\":true}}")
+                .enqueue(200, "{\"data\":[{\"id\":\"e3\"}],"
+                        + "\"pagination\":{\"limit\":2,\"nextCursor\":null,\"hasMore\":false}}");
+        CursorPage<Event> page = client(transport).events().list("purchases", null, null, 2);
+        List<String> ids = new ArrayList<>();
+        for (Event event : page) ids.add(event.id());
+        assertEquals(List.of("e1", "e2", "e3"), ids);
+        assertTrue(transport.requests.get(0).url().contains("schema=purchases"));
+        assertTrue(transport.requests.get(1).url().contains("cursor=cur2"));
+    }
+
+    @Test
+    void templatesSendReturnsResponseBody() {
+        StubTransport transport = new StubTransport()
+                .enqueue(200, "{\"data\":{\"emailId\":\"em1\",\"status\":\"sent\",\"error\":null}}");
+        TemplateSendResponse result = client(transport)
+                .templates()
+                .send("tmpl_1", Map.of("contact", Map.of("email", "a@b.com")));
+        assertEquals("em1", result.emailId());
+        assertEquals("sent", result.status());
+        assertTrue(transport.requests.get(0).body().contains("\"data\""));
+    }
+
+    @Test
+    void suppressionsBatchCreateParsesResult() {
+        StubTransport transport = new StubTransport()
+                .enqueue(200, "{\"data\":{\"results\":[{\"index\":0,\"status\":\"created\",\"id\":\"sup1\","
+                        + "\"reason\":\"manual\",\"scope\":\"space\",\"identifierHash\":\"h1\",\"affectedContactCount\":2}],"
+                        + "\"summary\":{\"created\":1,\"exists\":0,\"failed\":0}}}");
+        SuppressionBatchCreateResult result = client(transport)
+                .suppressions()
+                .batchCreate(List.of(SuppressionInput.of("a@b.com", SuppressionCreateReason.MANUAL)));
+        assertEquals(1, result.summary().created());
+        assertEquals("created", result.results().get(0).status());
+        assertEquals(SuppressionReason.MANUAL, result.results().get(0).reason());
+        assertEquals("POST", transport.requests.get(0).method());
+        assertTrue(transport.requests.get(0).url().endsWith("/contacts/suppressions/batch"));
+        assertTrue(transport.requests.get(0).body().contains("suppressions"));
+    }
+
+    @Test
+    void importsDownloadFailureLogReturnsRawCsv() {
+        StubTransport transport = new StubTransport()
+                .enqueue(200, Map.of("content-type", "text/csv"), "row,error\n5,bad email\n");
+        String csv = client(transport).imports().downloadFailureLog("imp1");
+        assertEquals("row,error\n5,bad email\n", csv);
+        assertTrue(transport.requests.get(0).url().endsWith("/imports/imp1/failure-log"));
+    }
+
+    @Test
+    void topicsCreateSerializesEnumsAndParsesPrivate() {
+        StubTransport transport = new StubTransport()
+                .enqueue(201, "{\"data\":{\"id\":\"top1\",\"createdAt\":\"2026-01-01\",\"updatedAt\":\"2026-01-01\","
+                        + "\"name\":\"News\",\"description\":null,\"color\":\"blue\",\"channel\":\"email\",\"private\":true}}");
+        Topic topic = client(transport)
+                .topics()
+                .create(TopicCreateParams.builder("News").color(BadgeColor.BLUE).isPrivate(true).build());
+        assertEquals(BadgeColor.BLUE, topic.color());
+        assertEquals(CommunicationChannel.EMAIL, topic.channel());
+        assertTrue(topic.isPrivate());
+        assertTrue(transport.requests.get(0).body().contains("\"color\":\"blue\""));
+        assertTrue(transport.requests.get(0).body().contains("\"private\":true"));
+    }
+
+    @Test
+    void segmentsCountReturnsCounts() {
+        StubTransport transport = new StubTransport().enqueue(200, "{\"data\":{\"count\":12,\"total\":100}}");
+        SegmentCount count = client(transport).segments().count("seg1");
+        assertEquals(12, count.count());
+        assertEquals(100, count.total());
+        assertTrue(transport.requests.get(0).url().endsWith("/segments/seg1/count"));
     }
 }

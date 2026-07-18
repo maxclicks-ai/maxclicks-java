@@ -6,14 +6,25 @@ import ai.maxclicks.http.RequestSpec;
 import ai.maxclicks.http.RestClient;
 import ai.maxclicks.http.Uris;
 import ai.maxclicks.models.Attribute;
+import ai.maxclicks.models.AttributeCreateParams;
 
-/** Read access to a schema's attributes (base and custom). */
+/** Read and write access to a schema's attributes (base and custom). */
 public final class AttributesResource {
 
     private final RestClient http;
 
     public AttributesResource(RestClient http) {
         this.http = http;
+    }
+
+    /**
+     * Adds a custom attribute to the schema: either a stored attribute (via a
+     * definition) or an AI-generated evaluated attribute (via requirements). The
+     * generated expression is never returned.
+     */
+    public Attribute create(String schema, AttributeCreateParams params) {
+        String path = "/schemas/" + Uris.encodePathSegment(schema) + "/attributes";
+        return http.request(RequestSpec.of("POST", path).body(params.toBody()).build(), Attribute.class);
     }
 
     /** Lists a schema's attributes: base attributes first, then custom. Paginated. */

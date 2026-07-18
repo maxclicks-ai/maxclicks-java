@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'ai.maxclicks'
-version = '1.0.0'
+version = '1.1.0'
 description = 'Official Java SDK for the maxclicks Public API v1.'
 
 java {

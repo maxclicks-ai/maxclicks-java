@@ -2,6 +2,7 @@ package ai.maxclicks.http;
 
 import ai.maxclicks.MaxclicksConfig;
 import ai.maxclicks.OnWarning;
+import ai.maxclicks.RawCursorPage;
 import ai.maxclicks.RawPage;
 import ai.maxclicks.Version;
 import ai.maxclicks.WarningContext;
@@ -10,6 +11,7 @@ import ai.maxclicks.errors.MaxclicksConfigurationException;
 import ai.maxclicks.errors.MaxclicksConnectionException;
 import ai.maxclicks.errors.MaxclicksRateLimitException;
 import ai.maxclicks.errors.MaxclicksTimeoutException;
+import ai.maxclicks.models.CursorPagination;
 import ai.maxclicks.models.Pagination;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -82,10 +84,45 @@ public final class RestClient {
         return new RawPage<>(data, pagination, warnings);
     }
 
+    /** Sends a request expecting the cursor-paginated {@code {data, pagination}} envelope. */
+    public <T> RawCursorPage<T> requestCursorPage(RequestSpec spec, Class<T> element) {
+        ParsedResponse parsed = send(spec);
+        List<String> warnings = collectWarnings(parsed, spec);
+        JsonNode body = parsed.bodyJson();
+
+        List<T> data = new ArrayList<>();
+        CursorPagination pagination = new CursorPagination(0, null, false);
+        if (body != null && body.isObject()) {
+            JsonNode dataNode = body.get("data");
+            if (dataNode != null && dataNode.isArray()) {
+                data = Json.convert(dataNode, Json.listType(element));
+            }
+            JsonNode paginationNode = body.get("pagination");
+            if (paginationNode != null && paginationNode.isObject()) {
+                pagination = Json.convert(paginationNode, Json.type(CursorPagination.class));
+            } else {
+                pagination = new CursorPagination(data.size(), null, false);
+            }
+        }
+        return new RawCursorPage<>(data, pagination, warnings);
+    }
+
     /** Sends a request whose successful body is ignored (empty-body endpoints). */
     public void requestVoid(RequestSpec spec) {
         ParsedResponse parsed = send(spec);
         collectWarnings(parsed, spec);
+    }
+
+    /**
+     * Sends a request and returns the raw response body as text, unwrapped from any
+     * envelope. For non-JSON downloads such as an import's {@code text/csv} failure log.
+     */
+    public String requestText(RequestSpec spec) {
+        ParsedResponse parsed = send(spec);
+        collectWarnings(parsed, spec);
+        if (parsed.bodyText() != null) return parsed.bodyText();
+        if (parsed.bodyJson() != null) return parsed.bodyJson().toString();
+        return "";
     }
 
     /**

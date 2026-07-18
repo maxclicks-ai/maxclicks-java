@@ -22,4 +22,15 @@ public final class WebhookCondition {
         condition.put("segmentId", segmentId);
         return condition;
     }
+
+    /**
+     * Deliver only when an AI-generated filter matches. The {@code requirements} are a
+     * natural-language description of the criteria; generating the filter is billed.
+     */
+    public static Map<String, Object> customFilter(String requirements) {
+        Map<String, Object> condition = new LinkedHashMap<>();
+        condition.put("type", "custom filter");
+        condition.put("requirements", requirements);
+        return condition;
+    }
 }

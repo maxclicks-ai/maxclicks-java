@@ -4,7 +4,7 @@ package ai.maxclicks;
 public final class Version {
 
     /** The current SDK version. */
-    public static final String VALUE = "1.0.0";
+    public static final String VALUE = "1.1.0";
 
     private Version() {}
 }

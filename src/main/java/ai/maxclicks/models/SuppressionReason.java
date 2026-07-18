@@ -3,10 +3,19 @@ package ai.maxclicks.models;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
-/** The reason an identifier was added to the suppression list (via the API). */
+/**
+ * The reason an identifier is on the suppression list, as returned on read. Only
+ * {@code MANUAL} and {@code LEGAL} can be created or removed through the API; the
+ * rest are system-applied (bounce, complaint, unsubscribe) and read-only. To create
+ * a suppression use {@link SuppressionCreateReason}.
+ */
 public enum SuppressionReason {
     MANUAL("manual"),
-    LEGAL("legal");
+    LEGAL("legal"),
+    UNSUBSCRIBED("unsubscribed"),
+    HARD_BOUNCE("hard_bounce"),
+    SOFT_BOUNCE_CONSECUTIVE("soft_bounce_consecutive"),
+    SPAM_COMPLAINT("spam_complaint");
 
     private final String wire;
 

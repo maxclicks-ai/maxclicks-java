@@ -5,14 +5,21 @@ import ai.maxclicks.http.RequestSpec;
 import ai.maxclicks.http.RestClient;
 import ai.maxclicks.http.Transport;
 import ai.maxclicks.models.Me;
+import ai.maxclicks.resources.ApiKeysResource;
 import ai.maxclicks.resources.AttributesResource;
+import ai.maxclicks.resources.BroadcastsResource;
+import ai.maxclicks.resources.DomainsResource;
 import ai.maxclicks.resources.EmailsResource;
 import ai.maxclicks.resources.EventsResource;
 import ai.maxclicks.resources.FormsResource;
+import ai.maxclicks.resources.ImportsResource;
 import ai.maxclicks.resources.RecordsResource;
 import ai.maxclicks.resources.SchemasResource;
+import ai.maxclicks.resources.SegmentsResource;
+import ai.maxclicks.resources.SendersResource;
 import ai.maxclicks.resources.SuppressionsResource;
 import ai.maxclicks.resources.TemplatesResource;
+import ai.maxclicks.resources.TopicsResource;
 import ai.maxclicks.resources.WebhooksResource;
 import ai.maxclicks.resources.WorkflowsResource;
 import java.time.Duration;
@@ -45,11 +52,18 @@ public final class Maxclicks {
     private final SchemasResource schemas;
     private final AttributesResource attributes;
     private final RecordsResource records;
+    private final ImportsResource imports;
     private final SuppressionsResource suppressions;
     private final EventsResource events;
+    private final DomainsResource domains;
+    private final SendersResource senders;
+    private final TopicsResource topics;
+    private final SegmentsResource segments;
+    private final BroadcastsResource broadcasts;
     private final TemplatesResource templates;
     private final WebhooksResource webhooks;
     private final WorkflowsResource workflows;
+    private final ApiKeysResource apiKeys;
     private final FormsResource forms;
     private final EmailsResource emails;
 
@@ -58,11 +72,18 @@ public final class Maxclicks {
         this.schemas = new SchemasResource(http);
         this.attributes = new AttributesResource(http);
         this.records = new RecordsResource(http);
+        this.imports = new ImportsResource(http);
         this.suppressions = new SuppressionsResource(http);
         this.events = new EventsResource(http);
+        this.domains = new DomainsResource(http);
+        this.senders = new SendersResource(http);
+        this.topics = new TopicsResource(http);
+        this.segments = new SegmentsResource(http);
+        this.broadcasts = new BroadcastsResource(http);
         this.templates = new TemplatesResource(http);
         this.webhooks = new WebhooksResource(http);
         this.workflows = new WorkflowsResource(http);
+        this.apiKeys = new ApiKeysResource(http);
         this.forms = new FormsResource(http);
         this.emails = new EmailsResource(http);
     }
@@ -102,6 +123,11 @@ public final class Maxclicks {
         return records;
     }
 
+    /** Import contact or object records from uploaded CSV files. */
+    public ImportsResource imports() {
+        return imports;
+    }
+
     /** Email suppression list management (admin key). */
     public SuppressionsResource suppressions() {
         return suppressions;
@@ -112,7 +138,32 @@ public final class Maxclicks {
         return events;
     }
 
-    /** Send stored templates. */
+    /** Manage sending domains and their DNS verification. */
+    public DomainsResource domains() {
+        return domains;
+    }
+
+    /** Saved sender profiles (local part, display name, and verified domain). */
+    public SendersResource senders() {
+        return senders;
+    }
+
+    /** Manage the space's communication topics. */
+    public TopicsResource topics() {
+        return topics;
+    }
+
+    /** Segments: named AI-generated contact filters over a contact schema. */
+    public SegmentsResource segments() {
+        return segments;
+    }
+
+    /** Manage broadcasts: mass sends to a contact schema's audience. */
+    public BroadcastsResource broadcasts() {
+        return broadcasts;
+    }
+
+    /** Manage and send stored templates. */
     public TemplatesResource templates() {
         return templates;
     }
@@ -122,9 +173,14 @@ public final class Maxclicks {
         return webhooks;
     }
 
-    /** Trigger workflows through incoming-webhook steps. */
+    /** Trigger workflows and inspect their runs. */
     public WorkflowsResource workflows() {
         return workflows;
+    }
+
+    /** Self-service API key management (admin key). */
+    public ApiKeysResource apiKeys() {
+        return apiKeys;
     }
 
     /** Public form submission and double opt-in confirmation. */

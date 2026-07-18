@@ -16,11 +16,11 @@ public final class SuppressionInput {
         return body;
     }
 
-    public static SuppressionInput of(String identifier, SuppressionReason reason) {
+    public static SuppressionInput of(String identifier, SuppressionCreateReason reason) {
         return of(identifier, reason, null);
     }
 
-    public static SuppressionInput of(String identifier, SuppressionReason reason, String notes) {
+    public static SuppressionInput of(String identifier, SuppressionCreateReason reason, String notes) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("identifier", identifier);
         body.put("reason", reason.wire());
