@@ -4,8 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Factory for a broadcast's audience on create/update. A {@code custom filter} audience can only be
- * set via {@code broadcasts.generateAudience}, never directly here.
+ * Factory for a broadcast's audience on update. A {@code custom filter} audience is generated in
+ * the app and cannot be set here.
  */
 public final class BroadcastAudienceInput {
 

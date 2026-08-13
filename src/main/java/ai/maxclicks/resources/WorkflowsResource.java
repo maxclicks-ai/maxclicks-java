@@ -5,12 +5,11 @@ import ai.maxclicks.PageFetcher;
 import ai.maxclicks.http.RequestSpec;
 import ai.maxclicks.http.RestClient;
 import ai.maxclicks.http.Uris;
-import ai.maxclicks.models.Deleted;
 import ai.maxclicks.models.Workflow;
 import ai.maxclicks.models.WorkflowRun;
 import java.util.Map;
 
-/** Manage workflows, inspect their runs, and trigger incoming-webhook steps. */
+/** Read workflows, inspect their runs, control pausing, and trigger incoming-webhook steps. */
 public final class WorkflowsResource {
 
     private final RestClient http;
@@ -44,12 +43,6 @@ public final class WorkflowsResource {
     public Workflow get(String id) {
         return http.request(
                 RequestSpec.of("GET", "/workflows/" + Uris.encodePathSegment(id)).build(), Workflow.class);
-    }
-
-    /** Hard-deletes a workflow. */
-    public Deleted delete(String id) {
-        return http.request(
-                RequestSpec.of("DELETE", "/workflows/" + Uris.encodePathSegment(id)).build(), Deleted.class);
     }
 
     /** Pauses a workflow, stopping new runs while in-flight runs finish normally. */
@@ -114,8 +107,20 @@ public final class WorkflowsResource {
      * onto the standard error type using the status line and the plain-text message.
      */
     public void trigger(String reference, Object body) {
+        trigger(reference, body, null);
+    }
+
+    /**
+     * Starts a workflow run from an incoming-webhook step, sending
+     * {@code idempotencyKey} as the {@code Idempotency-Key} header. This is the
+     * recommended way to make a retried external webhook delivery safe.
+     *
+     * @param idempotencyKey a client-generated key, or {@code null} for none
+     */
+    public void trigger(String reference, Object body, String idempotencyKey) {
         http.requestVoid(RequestSpec.of("POST", "/workflows/" + Uris.encodePathSegment(reference))
                 .body(body == null ? Map.of() : body)
+                .idempotencyKey(idempotencyKey)
                 .build());
     }
 }

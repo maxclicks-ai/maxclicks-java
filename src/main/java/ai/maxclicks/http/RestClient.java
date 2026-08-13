@@ -22,7 +22,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongSupplier;
 
@@ -111,18 +113,6 @@ public final class RestClient {
     public void requestVoid(RequestSpec spec) {
         ParsedResponse parsed = send(spec);
         collectWarnings(parsed, spec);
-    }
-
-    /**
-     * Sends a request and returns the raw response body as text, unwrapped from any
-     * envelope. For non-JSON downloads such as an import's {@code text/csv} failure log.
-     */
-    public String requestText(RequestSpec spec) {
-        ParsedResponse parsed = send(spec);
-        collectWarnings(parsed, spec);
-        if (parsed.bodyText() != null) return parsed.bodyText();
-        if (parsed.bodyJson() != null) return parsed.bodyJson().toString();
-        return "";
     }
 
     /**
@@ -224,6 +214,7 @@ public final class RestClient {
             }
             headers.put("Authorization", "Bearer " + config.apiKey());
         }
+        if (spec.idempotencyKey() != null) headers.put("Idempotency-Key", spec.idempotencyKey());
         if (spec.formBody() != null) {
             headers.put("Content-Type", "application/x-www-form-urlencoded");
         } else if (spec.body() != null) {
@@ -247,11 +238,23 @@ public final class RestClient {
         return null;
     }
 
+    private static final Set<String> READ_ONLY_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
+
+    /**
+     * Whether replaying this request can duplicate a side effect. Reads never can. A
+     * write can only be replayed safely when it carries an {@code Idempotency-Key},
+     * because that is what lets the server collapse the replay onto the original.
+     */
+    private static boolean isReplaySafe(RequestSpec spec) {
+        return READ_ONLY_METHODS.contains(spec.method().toUpperCase(Locale.ROOT)) || spec.idempotencyKey() != null;
+    }
+
     private ParsedResponse send(RequestSpec spec) {
         String url = buildUrl(spec);
         Map<String, String> headers = buildHeaders(spec);
         String payload = buildPayload(spec);
         Duration timeout = config.timeout();
+        boolean replaySafe = isReplaySafe(spec);
 
         int attempt = 0;
         while (true) {
@@ -262,7 +265,10 @@ public final class RestClient {
                 parsed = parse(response);
             } catch (IOException | InterruptedException error) {
                 MaxclicksConnectionException transportError = classifyTransportError(error);
-                if (attempt < config.maxRetries()) {
+                // Nothing was observed, so a keyless write may already have been applied
+                // server-side: retrying it could send the same email or create the same
+                // record twice. Only replay-safe requests get another attempt.
+                if (replaySafe && attempt < config.maxRetries()) {
                     sleepFor(Backoff.backoffDelayMs(attempt, random));
                     attempt++;
                     continue;
@@ -276,7 +282,7 @@ public final class RestClient {
 
             MaxclicksApiException apiError = ParseError.fromResponse(
                     parsed.status(), parsed.bodyJson(), parsed.bodyText(), parsed.headers(), rawBody(parsed), now.getAsLong());
-            if (Backoff.isRetryableStatus(parsed.status()) && attempt < config.maxRetries()) {
+            if (Backoff.isRetryableStatus(parsed.status(), replaySafe) && attempt < config.maxRetries()) {
                 Long retryAfterMs =
                         apiError instanceof MaxclicksRateLimitException rate ? rate.retryAfterMs() : null;
                 sleepFor(retryAfterMs != null ? retryAfterMs : Backoff.backoffDelayMs(attempt, random));

@@ -52,12 +52,6 @@ public final class EventsResource {
                 BatchFireResult.class);
     }
 
-    /** Fetches one previously-fired event by its platform id. */
-    public Event get(String id) {
-        return http.request(
-                RequestSpec.of("GET", "/events/" + Uris.encodePathSegment(id)).build(), Event.class);
-    }
-
     /** Lists a schema's event history, newest first, over the default 7-day window. Cursor-paginated. */
     public CursorPage<Event> list(String schema) {
         return list(schema, null, null, null);

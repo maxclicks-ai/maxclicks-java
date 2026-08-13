@@ -5,14 +5,11 @@ import ai.maxclicks.PageFetcher;
 import ai.maxclicks.http.RequestSpec;
 import ai.maxclicks.http.RestClient;
 import ai.maxclicks.http.Uris;
-import ai.maxclicks.models.Deleted;
 import ai.maxclicks.models.Schema;
-import ai.maxclicks.models.SchemaCreateParams;
 import ai.maxclicks.models.SchemaType;
-import ai.maxclicks.models.SchemaUpdateParams;
 import java.util.List;
 
-/** Manage the space's schemas. */
+/** Read access to the space's schemas. */
 public final class SchemasResource {
 
     private final RestClient http;
@@ -49,24 +46,5 @@ public final class SchemasResource {
     public Schema get(String schema) {
         return http.request(
                 RequestSpec.of("GET", "/schemas/" + Uris.encodePathSegment(schema)).build(), Schema.class);
-    }
-
-    /** Creates a contact, object, or event schema. */
-    public Schema create(SchemaCreateParams params) {
-        return http.request(
-                RequestSpec.of("POST", "/schemas").body(params.toBody()).build(), Schema.class);
-    }
-
-    /** Partially updates a schema's name, plural name, and/or description. */
-    public Schema update(String schema, SchemaUpdateParams params) {
-        return http.request(
-                RequestSpec.of("PATCH", "/schemas/" + Uris.encodePathSegment(schema)).body(params.toBody()).build(),
-                Schema.class);
-    }
-
-    /** Hard-deletes a schema and cascades its records. */
-    public Deleted delete(String schema) {
-        return http.request(
-                RequestSpec.of("DELETE", "/schemas/" + Uris.encodePathSegment(schema)).build(), Deleted.class);
     }
 }

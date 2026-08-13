@@ -6,12 +6,9 @@ import ai.maxclicks.http.RequestSpec;
 import ai.maxclicks.http.RestClient;
 import ai.maxclicks.http.Uris;
 import ai.maxclicks.models.Broadcast;
-import ai.maxclicks.models.BroadcastAudienceGenerateResponse;
-import ai.maxclicks.models.BroadcastCreateParams;
 import ai.maxclicks.models.BroadcastMetricsResponse;
 import ai.maxclicks.models.BroadcastRun;
 import ai.maxclicks.models.BroadcastUpdateParams;
-import ai.maxclicks.models.Deleted;
 import java.util.Map;
 
 /** Manage broadcasts: one-shot mass sends to a contact schema's audience. */
@@ -36,12 +33,6 @@ public final class BroadcastsResource {
         return Page.first(fetcher, limit, offset);
     }
 
-    /** Creates a broadcast with an audience and optional inline raw email content. */
-    public Broadcast create(BroadcastCreateParams params) {
-        return http.request(
-                RequestSpec.of("POST", "/broadcasts").body(params.toBody()).build(), Broadcast.class);
-    }
-
     /** Fetches a broadcast by id. */
     public Broadcast get(String id) {
         return http.request(
@@ -55,38 +46,30 @@ public final class BroadcastsResource {
                 Broadcast.class);
     }
 
-    /** Hard-deletes a broadcast and cascades its runs. */
-    public Deleted delete(String id) {
-        return http.request(
-                RequestSpec.of("DELETE", "/broadcasts/" + Uris.encodePathSegment(id)).build(), Deleted.class);
-    }
-
     /** Sends the broadcast now, gated by the app's readiness checks. Sending itself is asynchronous. */
     public Broadcast send(String id) {
-        return http.request(
-                RequestSpec.of("POST", "/broadcasts/" + Uris.encodePathSegment(id) + "/send").build(),
-                Broadcast.class);
+        return send(id, null, null);
     }
 
     /** Schedules the broadcast to send at the given time, gated by the app's readiness checks. */
     public Broadcast send(String id, String scheduledFor) {
-        return http.request(
-                RequestSpec.of("POST", "/broadcasts/" + Uris.encodePathSegment(id) + "/send")
-                        .body(Map.of("scheduledFor", scheduledFor))
-                        .build(),
-                Broadcast.class);
+        return send(id, scheduledFor, null);
     }
 
     /**
-     * Generates and persists a {@code custom filter} audience from a natural-language prompt (an AI
-     * call). The generated expression is never returned, only its description and a live matching count.
+     * Sends or schedules the broadcast, sending {@code idempotencyKey} as the
+     * {@code Idempotency-Key} header so a retry cannot start a second mass send.
+     *
+     * @param scheduledFor   an ISO-8601 timestamp to schedule for, or {@code null} to send now
+     * @param idempotencyKey a client-generated key, or {@code null} for none
      */
-    public BroadcastAudienceGenerateResponse generateAudience(String id, String requirements) {
+    public Broadcast send(String id, String scheduledFor, String idempotencyKey) {
         return http.request(
-                RequestSpec.of("POST", "/broadcasts/" + Uris.encodePathSegment(id) + "/audience/generate")
-                        .body(Map.of("requirements", requirements))
+                RequestSpec.of("POST", "/broadcasts/" + Uris.encodePathSegment(id) + "/send")
+                        .body(scheduledFor == null ? null : Map.of("scheduledFor", scheduledFor))
+                        .idempotencyKey(idempotencyKey)
                         .build(),
-                BroadcastAudienceGenerateResponse.class);
+                Broadcast.class);
     }
 
     /** Lists a broadcast's runs, one reduced record per recipient contact. Paginated. */

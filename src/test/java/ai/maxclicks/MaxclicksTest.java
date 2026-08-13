@@ -14,15 +14,12 @@ import ai.maxclicks.models.BadgeColor;
 import ai.maxclicks.models.BatchFireResult;
 import ai.maxclicks.models.CommunicationChannel;
 import ai.maxclicks.models.Domain;
-import ai.maxclicks.models.DomainCreateParams;
 import ai.maxclicks.models.Event;
 import ai.maxclicks.models.FireResult;
 import ai.maxclicks.models.MaxclicksRecord;
 import ai.maxclicks.models.Me;
 import ai.maxclicks.models.RedirectResult;
 import ai.maxclicks.models.Schema;
-import ai.maxclicks.models.SchemaCreateParams;
-import ai.maxclicks.models.SchemaType;
 import ai.maxclicks.models.SegmentCount;
 import ai.maxclicks.models.SuppressionBatchCreateResult;
 import ai.maxclicks.models.SuppressionCreateReason;
@@ -30,7 +27,6 @@ import ai.maxclicks.models.SuppressionInput;
 import ai.maxclicks.models.SuppressionReason;
 import ai.maxclicks.models.TemplateSendResponse;
 import ai.maxclicks.models.Topic;
-import ai.maxclicks.models.TopicCreateParams;
 import ai.maxclicks.models.WebhookCreateParams;
 import ai.maxclicks.models.WebhookTrigger;
 import ai.maxclicks.models.WebhookWithSecret;
@@ -120,12 +116,12 @@ class MaxclicksTest {
     }
 
     @Test
-    void retriesTransportErrors() {
+    void retriesTransportErrorsOnReads() {
         StubTransport transport = new StubTransport()
                 .enqueueFailure(new IOException("connection reset"))
-                .enqueue(200, "{\"data\":{\"accepted\":1}}");
-        FireResult result = client(transport).events().fire("purchase", Map.of());
-        assertEquals(1, result.accepted());
+                .enqueue(200, "{\"data\":{\"id\":\"s1\"}}");
+        Schema schema = client(transport).schemas().get("students");
+        assertEquals("s1", schema.id());
         assertEquals(2, transport.requests.size());
     }
 
@@ -136,7 +132,8 @@ class MaxclicksTest {
                 .enqueueFailure(new IOException("reset"))
                 .enqueueFailure(new IOException("reset"))
                 .enqueueFailure(new IOException("reset"));
-        assertThrows(MaxclicksConnectionException.class, () -> client(transport).events().fire("purchase", Map.of()));
+        assertThrows(MaxclicksConnectionException.class, () -> client(transport).schemas().get("students"));
+        assertEquals(4, transport.requests.size());
     }
 
     @Test
@@ -212,38 +209,20 @@ class MaxclicksTest {
     }
 
     @Test
-    void schemasCreateSerializesBuilderBody() {
+    void domainsGetReturnsDomainWithDnsRecords() {
         StubTransport transport = new StubTransport()
-                .enqueue(201, "{\"data\":{\"id\":\"sc1\",\"type\":\"contact\",\"slug\":\"student\",\"name\":\"Student\","
-                        + "\"namePlural\":\"Students\",\"description\":null,\"integrationVendorName\":null,"
-                        + "\"attributeCount\":0,\"createdAt\":\"2026-01-01\",\"updatedAt\":\"2026-01-01\"}}");
-        Schema schema = client(transport)
-                .schemas()
-                .create(SchemaCreateParams.builder(SchemaType.CONTACT, "Student", "Students", "student").build());
-        assertEquals("sc1", schema.id());
-        assertEquals(SchemaType.CONTACT, schema.type());
-        assertEquals("POST", transport.requests.get(0).method());
-        assertTrue(transport.requests.get(0).url().endsWith("/schemas"));
-        assertTrue(transport.requests.get(0).body().contains("\"type\":\"contact\""));
-        assertTrue(transport.requests.get(0).body().contains("\"slug\":\"student\""));
-    }
-
-    @Test
-    void domainsCreateReturnsDomainWithDnsRecords() {
-        StubTransport transport = new StubTransport()
-                .enqueue(201, "{\"data\":{\"id\":\"dom1\",\"createdAt\":\"2026-01-01\",\"updatedAt\":\"2026-01-01\","
+                .enqueue(200, "{\"data\":{\"id\":\"dom1\",\"createdAt\":\"2026-01-01\",\"updatedAt\":\"2026-01-01\","
                         + "\"name\":\"mail.acme.com\",\"customReturnPath\":\"send\",\"verificationStarted\":true,"
                         + "\"verifiedForSending\":false,\"records\":[{\"type\":\"CNAME\",\"name\":\"x._domainkey\","
                         + "\"value\":\"y.dkim\",\"priority\":null,\"status\":\"pending\"}]}}");
-        Domain domain = client(transport).domains().create(DomainCreateParams.builder("mail.acme.com").build());
+        Domain domain = client(transport).domains().get("dom1");
         assertEquals("dom1", domain.id());
         assertEquals("mail.acme.com", domain.name());
         assertFalse(domain.verifiedForSending());
         assertEquals(1, domain.records().size());
         assertEquals("pending", domain.records().get(0).status());
-        assertEquals("POST", transport.requests.get(0).method());
-        assertTrue(transport.requests.get(0).url().endsWith("/domains"));
-        assertTrue(transport.requests.get(0).body().contains("mail.acme.com"));
+        assertEquals("GET", transport.requests.get(0).method());
+        assertTrue(transport.requests.get(0).url().endsWith("/domains/dom1"));
     }
 
     @Test
@@ -291,27 +270,15 @@ class MaxclicksTest {
     }
 
     @Test
-    void importsDownloadFailureLogReturnsRawCsv() {
+    void topicsGetParsesEnumsAndPrivate() {
         StubTransport transport = new StubTransport()
-                .enqueue(200, Map.of("content-type", "text/csv"), "row,error\n5,bad email\n");
-        String csv = client(transport).imports().downloadFailureLog("imp1");
-        assertEquals("row,error\n5,bad email\n", csv);
-        assertTrue(transport.requests.get(0).url().endsWith("/imports/imp1/failure-log"));
-    }
-
-    @Test
-    void topicsCreateSerializesEnumsAndParsesPrivate() {
-        StubTransport transport = new StubTransport()
-                .enqueue(201, "{\"data\":{\"id\":\"top1\",\"createdAt\":\"2026-01-01\",\"updatedAt\":\"2026-01-01\","
+                .enqueue(200, "{\"data\":{\"id\":\"top1\",\"createdAt\":\"2026-01-01\",\"updatedAt\":\"2026-01-01\","
                         + "\"name\":\"News\",\"description\":null,\"color\":\"blue\",\"channel\":\"email\",\"private\":true}}");
-        Topic topic = client(transport)
-                .topics()
-                .create(TopicCreateParams.builder("News").color(BadgeColor.BLUE).isPrivate(true).build());
+        Topic topic = client(transport).topics().get("top1");
         assertEquals(BadgeColor.BLUE, topic.color());
         assertEquals(CommunicationChannel.EMAIL, topic.channel());
         assertTrue(topic.isPrivate());
-        assertTrue(transport.requests.get(0).body().contains("\"color\":\"blue\""));
-        assertTrue(transport.requests.get(0).body().contains("\"private\":true"));
+        assertTrue(transport.requests.get(0).url().endsWith("/topics/top1"));
     }
 
     @Test

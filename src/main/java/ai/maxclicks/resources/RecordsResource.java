@@ -25,14 +25,43 @@ public final class RecordsResource {
 
     /** Strictly creates a record (never updates an existing one). Any input {@code id} is ignored. */
     public MaxclicksRecord create(String schema, Map<String, ?> input) {
+        return create(schema, input, null);
+    }
+
+    /**
+     * Strictly creates a record, sending {@code idempotencyKey} as the
+     * {@code Idempotency-Key} header so a retry replays the first result instead of
+     * creating a second record.
+     *
+     * @param idempotencyKey a client-generated key, or {@code null} for none
+     */
+    public MaxclicksRecord create(String schema, Map<String, ?> input, String idempotencyKey) {
         return http.request(
-                RequestSpec.of("POST", base(schema)).body(input).build(), MaxclicksRecord.class);
+                RequestSpec.of("POST", base(schema))
+                        .body(input)
+                        .idempotencyKey(idempotencyKey)
+                        .build(),
+                MaxclicksRecord.class);
     }
 
     /** Creates or updates a record by identity (contact: id/userId/email/phone; object: id/externalId). */
     public MaxclicksRecord upsert(String schema, Map<String, ?> input) {
+        return upsert(schema, input, null);
+    }
+
+    /**
+     * Creates or updates a record by identity, sending {@code idempotencyKey} as the
+     * {@code Idempotency-Key} header.
+     *
+     * @param idempotencyKey a client-generated key, or {@code null} for none
+     */
+    public MaxclicksRecord upsert(String schema, Map<String, ?> input, String idempotencyKey) {
         return http.request(
-                RequestSpec.of("POST", base(schema) + "/upsert").body(input).build(), MaxclicksRecord.class);
+                RequestSpec.of("POST", base(schema) + "/upsert")
+                        .body(input)
+                        .idempotencyKey(idempotencyKey)
+                        .build(),
+                MaxclicksRecord.class);
     }
 
     /** Lists records in a schema, oldest first. Paginated. */

@@ -118,11 +118,59 @@ try {
 
 ### Retries
 
-`429`, `5xx`, and transport/timeout errors are retried up to `maxRetries` times with
-exponential backoff and full jitter (base ~500ms, cap ~8s). A `Retry-After` header (delay
-seconds or HTTP date) is used as the delay floor.
+Retries use exponential backoff with full jitter (base ~500ms, cap ~8s), up to `maxRetries`
+extra attempts. A `Retry-After` header (delay seconds or HTTP date) is used as the delay floor.
+
+What gets retried depends on whether replaying the request could duplicate a side effect:
+
+| Failure                        | Read (`GET`) | Write with an idempotency key | Write without one |
+| ------------------------------ | ------------ | ----------------------------- | ----------------- |
+| Transport error / timeout      | retried      | retried                       | **not retried**   |
+| `5xx`                          | retried      | retried                       | **not retried**   |
+| `429`                          | retried      | retried                       | retried           |
+
+A keyless write is never replayed after a timeout or a `5xx`, because neither outcome proves
+the server did not already apply it: replaying a `templates().send` could deliver the same
+email twice, and replaying a `records().create` could create a duplicate. A `429` is different
+and is always retried: the server answered, and that answer says the rate limiter rejected the
+request before it was applied.
+
+To get retries back on a write, pass an idempotency key (below).
 
 Rate limits (documented, enforced server-side): 100 req/s reads, 25 req/s writes per key.
+
+## Idempotency
+
+The write operations the API documents as idempotency-aware take a client-generated key as a
+trailing argument. It is sent as the `Idempotency-Key` header; the server replays the first
+result instead of executing the call twice, which also makes the SDK willing to retry it.
+
+```java
+String key = java.util.UUID.randomUUID().toString();
+
+MaxclicksRecord contact = mc.records().upsert("students",
+        Map.of("email", "ada@example.com"),
+        key);
+```
+
+Generate a **fresh key per logical operation** and reuse it only when retrying that same
+operation. A key shared across unrelated calls makes the server treat them as replays of each
+other.
+
+Seven operations accept a key; no other method does:
+
+| Method                              | Endpoint                                  |
+| ----------------------------------- | ----------------------------------------- |
+| `records().create`                  | `POST /schemas/{schema}/records`          |
+| `records().upsert`                  | `POST /schemas/{schema}/records/upsert`   |
+| `suppressions().batchCreate`        | `POST /contacts/suppressions/batch`       |
+| `suppressions().batchRemove`        | `POST /contacts/suppressions/batch-remove`|
+| `broadcasts().send`                 | `POST /broadcasts/{id}/send`              |
+| `templates().send`                  | `POST /templates/{id}/send`               |
+| `workflows().trigger`               | `POST /workflows/{reference}`             |
+
+Each is an overload of the existing method, so calls that omit the key keep working unchanged
+and send no header.
 
 ## Pagination
 
@@ -170,7 +218,7 @@ mc.events().list("purchases", "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z", 20
 
 ## Resource surface
 
-The client mirrors the full v1 API. Management resources return typed models and take
+The client mirrors the v1 API. Management resources return typed models and take
 builder-style params; contact/object/event _data_ is passed and returned as flat maps.
 
 ```java
@@ -179,95 +227,62 @@ mc.me();                                                    // GET /me
 // Schemas
 mc.schemas().list(types, limit, offset);                    // GET  /schemas
 mc.schemas().get(schema);                                   // GET  /schemas/{schema}
-mc.schemas().create(SchemaCreateParams.builder(type, name, namePlural, slug).build());
-mc.schemas().update(schema, SchemaUpdateParams.builder().name("...").build());
-mc.schemas().delete(schema);                                // DELETE /schemas/{schema}
 
 // Attributes
 mc.attributes().list(schema, limit, offset);                // GET  /schemas/{schema}/attributes
-mc.attributes().get(schema, attribute);                     // GET  .../attributes/{attribute}
-mc.attributes().create(schema, AttributeCreateParams.stored(key, label, definition).build());
-mc.attributes().create(schema, AttributeCreateParams.evaluated(key, label, requirements).build());
 
 // Records (contact + object schemas)
-mc.records().create(schema, input);                         // POST .../records
-mc.records().upsert(schema, input);                         // POST .../records/upsert
+mc.records().create(schema, input[, idempotencyKey]);       // POST .../records
+mc.records().upsert(schema, input[, idempotencyKey]);       // POST .../records/upsert
 mc.records().list(schema, limit, offset);                   // GET  .../records
 mc.records().get(schema, id);                               // GET  .../records/{id}
 mc.records().update(schema, id, input);                     // PATCH .../records/{id}
 mc.records().delete(schema, id);                            // DELETE .../records/{id}
 mc.records().auditTrail(schema, id, channel, limit, off);   // GET  .../records/{id}/audit-trail
 
-// Imports (from an already-uploaded CSV URL)
-mc.imports().list(schema, limit, offset);                   // GET  /schemas/{schema}/imports
-mc.imports().create(schema, ImportCreateParams.builder(fileUrl, byteSize).build());
-mc.imports().get(id);                                       // GET  /imports/{id}
-mc.imports().downloadFailureLog(id);                        // GET  /imports/{id}/failure-log  (raw CSV)
-mc.imports().cancel(id);                                    // POST /imports/{id}/cancel
-
 // Suppressions (admin key)
 mc.suppressions().list(identifier, limit, offset);          // GET  /contacts/suppressions
-mc.suppressions().get(id);                                  // GET  /contacts/suppressions/{id}
 mc.suppressions().create(SuppressionInput.of(email, SuppressionCreateReason.MANUAL));
-mc.suppressions().batchCreate(inputs);                      // POST /contacts/suppressions/batch
-mc.suppressions().batchRemove(ids);                         // POST /contacts/suppressions/batch-remove
+mc.suppressions().batchCreate(inputs[, idempotencyKey]);    // POST /contacts/suppressions/batch
+mc.suppressions().batchRemove(ids[, idempotencyKey]);       // POST /contacts/suppressions/batch-remove
 mc.suppressions().delete(id);                               // DELETE /contacts/suppressions/{id}
 
 // Events
 mc.events().fire(schema, input);                            // POST /events/{schema}
 mc.events().fireBatch(schema, events, onError);             // POST /events/{schema}/batch
-mc.events().get(id);                                        // GET  /events/{id}
 mc.events().list(schema, from, to, limit);                  // GET  /events            (cursor page)
 
-// Domains (admin key)
+// Domains
 mc.domains().list(limit, offset);                           // GET  /domains
-mc.domains().create(DomainCreateParams.builder(name).build());
 mc.domains().get(id);                                       // GET  /domains/{id}
-mc.domains().delete(id);                                    // DELETE /domains/{id}
-mc.domains().verify(id);                                    // POST /domains/{id}/verify
 
 // Senders
 mc.senders().list(limit, offset);                           // GET  /senders
-mc.senders().create(SenderCreateParams.builder(name, code, domainId).build());
-mc.senders().get(id);                                       // GET  /senders/{id}
-mc.senders().update(id, SenderUpdateParams.builder().name("...").build());
-mc.senders().delete(id);                                    // DELETE /senders/{id}
 
 // Topics
 mc.topics().list(limit, offset);                            // GET  /topics
-mc.topics().create(TopicCreateParams.builder(name).color(BadgeColor.BLUE).build());
 mc.topics().get(id);                                        // GET  /topics/{id}
-mc.topics().update(id, TopicUpdateParams.builder().name("...").build());
-mc.topics().delete(id);                                     // DELETE /topics/{id}
 
 // Segments (AI-generated contact filters)
 mc.segments().list(limit, offset);                          // GET  /segments
 mc.segments().create(SegmentCreateParams.builder(name, contactSchema, requirements).build());
 mc.segments().get(id);                                      // GET  /segments/{id}
-mc.segments().update(id, SegmentUpdateParams.builder().requirements("...").build());
 mc.segments().delete(id);                                   // DELETE /segments/{id}
 mc.segments().count(id);                                    // GET  /segments/{id}/count
 mc.segments().contacts(id, limit, offset);                  // GET  /segments/{id}/contacts
 
 // Broadcasts
 mc.broadcasts().list(limit, offset);                        // GET  /broadcasts
-mc.broadcasts().create(BroadcastCreateParams.builder(contactSchema).build());
 mc.broadcasts().get(id);                                    // GET  /broadcasts/{id}
 mc.broadcasts().update(id, BroadcastUpdateParams.builder().name("...").build());
-mc.broadcasts().delete(id);                                 // DELETE /broadcasts/{id}
-mc.broadcasts().send(id, scheduledFor);                     // POST /broadcasts/{id}/send
-mc.broadcasts().generateAudience(id, requirements);         // POST /broadcasts/{id}/audience/generate
+mc.broadcasts().send(id, scheduledFor[, idempotencyKey]);   // POST /broadcasts/{id}/send
 mc.broadcasts().runs(id, limit, offset);                    // GET  /broadcasts/{id}/runs
 mc.broadcasts().metrics(id);                                // GET  /broadcasts/{id}/metrics
 
 // Templates
 mc.templates().list(limit, offset);                         // GET  /templates
 mc.templates().get(id);                                     // GET  /templates/{id}
-mc.templates().create(TemplateCreateParams.builder(...).build());
-mc.templates().update(id, TemplateUpdateParams.builder().subject("...").build());
-mc.templates().delete(id);                                  // DELETE /templates/{id}
-mc.templates().duplicate(id);                               // POST /templates/{id}/duplicate
-mc.templates().send(templateId, data);                      // POST /templates/{id}/send
+mc.templates().send(templateId, data[, idempotencyKey]);    // POST /templates/{id}/send
 
 // Webhooks
 mc.webhooks().create(WebhookCreateParams.builder(url, trigger).build());
@@ -278,19 +293,13 @@ mc.webhooks().delete(id);                                   // DELETE /webhooks/
 mc.webhooks().rotateSecret(id);                             // POST /webhooks/{id}/rotate-secret
 
 // Workflows
-mc.workflows().trigger(reference, body);                    // POST /workflows/{reference}
+mc.workflows().trigger(reference, body[, idempotencyKey]);  // POST /workflows/{reference}
 mc.workflows().list(limit, offset);                         // GET  /workflows
 mc.workflows().get(id);                                     // GET  /workflows/{id}
-mc.workflows().delete(id);                                  // DELETE /workflows/{id}
 mc.workflows().pause(id);                                   // POST /workflows/{id}/pause
 mc.workflows().unpause(id);                                 // POST /workflows/{id}/unpause
 mc.workflows().runs(id, limit, offset);                     // GET  /workflows/{id}/runs
 mc.workflows().getRun(id, runId);                           // GET  /workflows/{id}/runs/{runId}
-
-// API keys (admin key)
-mc.apiKeys().list(limit, offset);                           // GET  /api-keys
-mc.apiKeys().create(ApiKeyCreateParams.builder().name("ci").build());
-mc.apiKeys().delete(id);                                    // DELETE /api-keys/{id}
 
 // Public (no auth)
 mc.forms().submit(formId, FormSubmission.builder(...));     // POST /forms/{id}/submit
@@ -310,7 +319,6 @@ mc.emails().unsubscribeOneClick(emailId);                   // POST /emails/{id}
   failure comes back with `status` `"failed"`, while pre-send validation and eligibility failures
   throw. **`workflows().trigger`** returns no body and maps a `text/plain` error onto the usual
   typed error.
-- **`imports().downloadFailureLog`** returns the failure-row CSV as a raw `String`, not JSON.
 - **`suppressions().create`** takes a `SuppressionCreateReason` (`MANUAL`/`LEGAL` only); reads
   can return any `SuppressionReason` (including system-applied `HARD_BOUNCE`, `SPAM_COMPLAINT`, etc.).
 - **`forms().confirmDoubleOptIn`** and **`emails().unsubscribeOneClick`** follow the redirect
@@ -324,6 +332,9 @@ gradle test      # tests only
 ```
 
 Tests use an in-memory stub transport, so no network access is required.
+
+Publishing to Maven Central (namespace verification, GPG key, Central token, and the
+release steps) is documented in [RELEASING.md](./RELEASING.md).
 
 ## License
 

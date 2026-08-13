@@ -10,7 +10,6 @@ import ai.maxclicks.models.MaxclicksRecord;
 import ai.maxclicks.models.Segment;
 import ai.maxclicks.models.SegmentCount;
 import ai.maxclicks.models.SegmentCreateParams;
-import ai.maxclicks.models.SegmentUpdateParams;
 
 /** Manage segments, named AI-generated contact filters over a contact schema. */
 public final class SegmentsResource {
@@ -44,13 +43,6 @@ public final class SegmentsResource {
     public Segment get(String id) {
         return http.request(
                 RequestSpec.of("GET", "/segments/" + Uris.encodePathSegment(id)).build(), Segment.class);
-    }
-
-    /** Updates a segment's name and/or description; supplying requirements regenerates the condition. */
-    public Segment update(String id, SegmentUpdateParams params) {
-        return http.request(
-                RequestSpec.of("PATCH", "/segments/" + Uris.encodePathSegment(id)).body(params.toBody()).build(),
-                Segment.class);
     }
 
     /** Permanently deletes a segment. */

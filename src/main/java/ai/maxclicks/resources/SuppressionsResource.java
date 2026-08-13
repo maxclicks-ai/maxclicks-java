@@ -46,13 +46,6 @@ public final class SuppressionsResource {
         return Page.first(fetcher, limit, offset);
     }
 
-    /** Fetches a single suppression by id. */
-    public Suppression get(String id) {
-        return http.request(
-                RequestSpec.of("GET", "/contacts/suppressions/" + Uris.encodePathSegment(id)).build(),
-                Suppression.class);
-    }
-
     /** Suppresses an email identifier for the space. */
     public Suppression create(SuppressionInput input) {
         return http.request(
@@ -61,19 +54,45 @@ public final class SuppressionsResource {
 
     /** Bulk-creates 1 to 100 suppressions in one call. Each item is validated and processed independently. */
     public SuppressionBatchCreateResult batchCreate(List<SuppressionInput> inputs) {
+        return batchCreate(inputs, null);
+    }
+
+    /**
+     * Bulk-creates 1 to 100 suppressions, sending {@code idempotencyKey} as the
+     * {@code Idempotency-Key} header.
+     *
+     * @param idempotencyKey a client-generated key, or {@code null} for none
+     */
+    public SuppressionBatchCreateResult batchCreate(List<SuppressionInput> inputs, String idempotencyKey) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("suppressions", inputs.stream().map(SuppressionInput::toBody).toList());
         return http.request(
-                RequestSpec.of("POST", "/contacts/suppressions/batch").body(body).build(),
+                RequestSpec.of("POST", "/contacts/suppressions/batch")
+                        .body(body)
+                        .idempotencyKey(idempotencyKey)
+                        .build(),
                 SuppressionBatchCreateResult.class);
     }
 
     /** Bulk-removes 1 to 100 suppressions by id in one call. Each id is gated like the single delete. */
     public SuppressionBatchDeleteResult batchRemove(List<String> ids) {
+        return batchRemove(ids, null);
+    }
+
+    /**
+     * Bulk-removes 1 to 100 suppressions by id, sending {@code idempotencyKey} as the
+     * {@code Idempotency-Key} header.
+     *
+     * @param idempotencyKey a client-generated key, or {@code null} for none
+     */
+    public SuppressionBatchDeleteResult batchRemove(List<String> ids, String idempotencyKey) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("ids", ids);
         return http.request(
-                RequestSpec.of("POST", "/contacts/suppressions/batch-remove").body(body).build(),
+                RequestSpec.of("POST", "/contacts/suppressions/batch-remove")
+                        .body(body)
+                        .idempotencyKey(idempotencyKey)
+                        .build(),
                 SuppressionBatchDeleteResult.class);
     }
 

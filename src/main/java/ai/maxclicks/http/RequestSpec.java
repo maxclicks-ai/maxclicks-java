@@ -18,6 +18,7 @@ public final class RequestSpec {
     private final Map<String, String> formBody;
     private final boolean auth;
     private final Set<Integer> acceptStatuses;
+    private final String idempotencyKey;
 
     private RequestSpec(Builder builder) {
         this.method = builder.method;
@@ -27,6 +28,7 @@ public final class RequestSpec {
         this.formBody = builder.formBody;
         this.auth = builder.auth;
         this.acceptStatuses = builder.acceptStatuses;
+        this.idempotencyKey = builder.idempotencyKey;
     }
 
     public String method() {
@@ -57,6 +59,11 @@ public final class RequestSpec {
         return acceptStatuses;
     }
 
+    /** The client-generated {@code Idempotency-Key}, or {@code null} when none was supplied. */
+    public String idempotencyKey() {
+        return idempotencyKey;
+    }
+
     public static Builder of(String method, String path) {
         return new Builder(method, path);
     }
@@ -70,6 +77,7 @@ public final class RequestSpec {
         private Map<String, String> formBody;
         private boolean auth = true;
         private Set<Integer> acceptStatuses = Set.of();
+        private String idempotencyKey;
 
         private Builder(String method, String path) {
             this.method = method;
@@ -99,6 +107,12 @@ public final class RequestSpec {
 
         public Builder acceptStatuses(Integer... statuses) {
             this.acceptStatuses = Set.of(statuses);
+            return this;
+        }
+
+        /** Sets the {@code Idempotency-Key} header; blank and {@code null} values are ignored. */
+        public Builder idempotencyKey(String idempotencyKey) {
+            this.idempotencyKey = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey;
             return this;
         }
 

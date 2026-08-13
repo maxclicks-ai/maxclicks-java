@@ -5,14 +5,11 @@ import ai.maxclicks.PageFetcher;
 import ai.maxclicks.http.RequestSpec;
 import ai.maxclicks.http.RestClient;
 import ai.maxclicks.http.Uris;
-import ai.maxclicks.models.Deleted;
 import ai.maxclicks.models.Template;
-import ai.maxclicks.models.TemplateCreateParams;
 import ai.maxclicks.models.TemplateSendResponse;
-import ai.maxclicks.models.TemplateUpdateParams;
 import java.util.Map;
 
-/** Manage and send stored message templates. */
+/** Read and send stored message templates. */
 public final class TemplatesResource {
 
     private final RestClient http;
@@ -43,34 +40,6 @@ public final class TemplatesResource {
                 RequestSpec.of("GET", "/templates/" + Uris.encodePathSegment(id)).build(), Template.class);
     }
 
-    /** Creates a template from raw editor content. */
-    public Template create(TemplateCreateParams params) {
-        return http.request(
-                RequestSpec.of("POST", "/templates").body(params.toBody()).build(), Template.class);
-    }
-
-    /** Partially updates a template. */
-    public Template update(String id, TemplateUpdateParams params) {
-        return http.request(
-                RequestSpec.of("PATCH", "/templates/" + Uris.encodePathSegment(id))
-                        .body(params.toBody())
-                        .build(),
-                Template.class);
-    }
-
-    /** Permanently deletes a template. */
-    public Deleted delete(String id) {
-        return http.request(
-                RequestSpec.of("DELETE", "/templates/" + Uris.encodePathSegment(id)).build(), Deleted.class);
-    }
-
-    /** Duplicates a template, returning the new draft copy. */
-    public Template duplicate(String id) {
-        return http.request(
-                RequestSpec.of("POST", "/templates/" + Uris.encodePathSegment(id) + "/duplicate").build(),
-                Template.class);
-    }
-
     /**
      * Renders and sends a template to the recipient resolved from {@code data}. The send
      * is synchronous. A genuine SES send failure returns a response with {@code status}
@@ -81,9 +50,22 @@ public final class TemplatesResource {
      * @param data payload keyed by the template's expected data-representation properties
      */
     public TemplateSendResponse send(String templateId, Map<String, ?> data) {
+        return send(templateId, data, null);
+    }
+
+    /**
+     * Renders and sends a template, sending {@code idempotencyKey} as the
+     * {@code Idempotency-Key} header. Supply one whenever a duplicate email would be
+     * worse than a failed one: it is also what makes the SDK retry the send after a
+     * timeout instead of giving up.
+     *
+     * @param idempotencyKey a client-generated key, or {@code null} for none
+     */
+    public TemplateSendResponse send(String templateId, Map<String, ?> data, String idempotencyKey) {
         return http.request(
                 RequestSpec.of("POST", "/templates/" + Uris.encodePathSegment(templateId) + "/send")
                         .body(Map.of("data", data))
+                        .idempotencyKey(idempotencyKey)
                         .build(),
                 TemplateSendResponse.class);
     }

@@ -40,8 +40,23 @@ public final class Backoff {
         return (long) Math.floor(exponential * random.getAsDouble());
     }
 
-    /** Whether an HTTP status should be retried (rate limit and server errors). */
+    /** Whether an HTTP status is transient (rate limit and server errors). */
     public static boolean isRetryableStatus(int status) {
         return status == 429 || status >= 500;
+    }
+
+    /**
+     * Whether a response should be retried, given whether replaying the request can
+     * duplicate a side effect.
+     *
+     * <p>A 429 is replayed even when replaying is otherwise unsafe: the server answered,
+     * and that answer says the request was rejected by the rate limiter before it was
+     * applied, so the side effect provably did not happen. A 5xx carries no such
+     * guarantee (a 502/504 is routinely emitted after the upstream already did the
+     * work), so a request that is not replay-safe is not retried on a server error.
+     */
+    public static boolean isRetryableStatus(int status, boolean replaySafe) {
+        if (status == 429) return true;
+        return status >= 500 && replaySafe;
     }
 }
